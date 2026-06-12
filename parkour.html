@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🏃 赛博跑酷 Cyber Parkour</title>
+  <style>
+    :root {
+      --bg: #0a0a14;
+      --surface: #12122a;
+      --accent: #00e5ff;
+      --accent2: #ff4081;
+      --gold: #ffd740;
+      --text: #e0e0f0;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: var(--bg);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Courier New', 'Source Code Pro', monospace;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .game-wrapper {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .game-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 800px;
+      padding: 0 4px;
+    }
+
+    .score-display {
+      color: var(--accent);
+      font-size: 18px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      text-shadow: 0 0 12px rgba(0, 229, 255, 0.5);
+    }
+
+    .score-display .val {
+      color: var(--gold);
+      font-size: 26px;
+      text-shadow: 0 0 16px rgba(255, 215, 64, 0.6);
+    }
+
+    .hi-display {
+      color: var(--accent2);
+      font-size: 14px;
+      letter-spacing: 1px;
+      text-shadow: 0 0 8px rgba(255, 64, 129, 0.4);
+    }
+
+    canvas {
+      border: 2px solid rgba(0, 229, 255, 0.2);
+      border-radius: 8px;
+      background: linear-gradient(180deg, #0d0d2b 0%, #141436 40%, #1a1040 100%);
+      box-shadow: 0 0 40px rgba(0, 229, 255, 0.08), 0 0 80px rgba(128, 0, 255, 0.05);
+      cursor: pointer;
+    }
+
+    .controls-hint {
+      color: rgba(255,255,255,0.35);
+      font-size: 13px;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+
+    .controls-hint span {
+      color: var(--accent);
+      font-weight: bold;
+    }
+
+    /* overlay screens */
+    .overlay {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .overlay.hidden { display: none; }
+
+    .overlay-title {
+      font-size: 42px;
+      font-weight: bold;
+      letter-spacing: 3px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: none;
+      margin-bottom: 8px;
+    }
+
+    .overlay-sub {
+      color: rgba(255,255,255,0.5);
+      font-size: 15px;
+      letter-spacing: 1px;
+      margin-bottom: 4px;
+    }
+
+    .overlay-score {
+      color: var(--gold);
+      font-size: 28px;
+      font-weight: bold;
+      text-shadow: 0 0 20px rgba(255,215,64,0.5);
+    }
+
+    .overlay-newbest {
+      color: var(--accent2);
+      font-size: 16px;
+      animation: pulse 0.6s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { opacity: 0.5; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1.05); }
+    }
+  </style>
+</head>
+<body>
+<div class="game-wrapper">
+  <div class="game-header">
+    <div class="score-display">🏃 SCORE <span class="val" id="score">0</span></div>
+    <div class="hi-display">👑 BEST <span id="best">0</span></div>
+  </div>
+
+  <div style="position: relative;">
+    <canvas id="game" width="800" height="400"></canvas>
+
+    <div class="overlay" id="overlayStart">
+      <div class="overlay-title">CYBER RUN</div>
+      <div class="overlay-sub">赛博跑酷</div>
+      <div style="color:rgba(255,255,255,0.4);margin-top:6px;font-size:13px;">
+        按 <span style="color:#00e5ff;font-weight:bold;">空格</span> 或 <span style="color:#00e5ff;font-weight:bold;">点击</span> 开始
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="overlayEnd">
+      <div class="overlay-title" style="font-size:36px;">GAME OVER</div>
+      <div class="overlay-score" id="finalScore">0</div>
+      <div class="overlay-sub" style="margin-top:2px;">最终得分</div>
+      <div class="overlay-newbest hidden" id="newBestBadge">🎉 新纪录！</div>
+      <div style="color:rgba(255,255,255,0.4);margin-top:10px;font-size:13px;">
+        按 <span style="color:#00e5ff;font-weight:bold;">空格</span> 或 <span style="color:#00e5ff;font-weight:bold;">点击</span> 再来一局
+      </div>
+    </div>
+  </div>
+
+  <div class="controls-hint">
+    空格 / 点击 — <span>跳跃</span> &nbsp;|&nbsp; 空中再次 — <span>二段跳</span>
+  </div>
+</div>
+
+<script>
+  (function() {
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // DOM
+    const elScore = document.getElementById('score');
+    const elBest = document.getElementById('best');
+    const overlayStart = document.getElementById('overlayStart');
+    const overlayEnd = document.getElementById('overlayEnd');
+    const elFinal = document.getElementById('finalScore');
+    const elNewBest = document.getElementById('newBestBadge');
+
+    // --- constants ---
+    const GROUND_Y = 320;
+    const GRAVITY = 0.7;
+    const JUMP_VEL = -12.5;
+    const DOUBLE_VEL = -10;
+    const BASE_SPEED = 5.5;
+
+    // --- game state ---
+    let state = 'start'; // start | playing | over
+    let score = 0;
+    let gameSpeed = BASE_SPEED;
+    let frame = 0;
+
+    // player
+    let player = { x: 120, y: GROUND_Y, vy: 0, w: 38, h: 48, onGround: true, jumpsLeft: 0, runFrame: 0, trail: [] };
+
+    // obstacles
+    let obstacles = [];
+    let spawnTimer = 0;
+    let spawnInterval = 90;
+
+    // particles
+    let particles = [];
+
+    // bg elements
+    let stars = [];
+    let bgBuildings = [];
+    let groundOffset = 0;
+
+    // best score
+    let bestScore = parseInt(localStorage.getItem('cyberParkourBest') || '0', 10);
+    elBest.textContent = bestScore;
+
+    // --- init bg ---
+    function initBg() {
+      stars = [];
+      for (let i = 0; i < 80; i++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * GROUND_Y * 0.75,
+          r: Math.random() * 1.5 + 0.3,
+          speed: Math.random() * 0.5 + 0.1,
+          twinkle: Math.random() * Math.PI * 2
+        });
+      }
+      bgBuildings = [];
+      for (let i = 0; i < 12; i++) {
+        bgBuildings.push({
+          x: i * 90 + Math.random() * 30,
+          w: 30 + Math.random() * 50,
+          h: 60 + Math.random() * 180,
+          hue: 240 + Math.random() * 40
+        });
+      }
+    }
+    initBg();
+
+    // --- helpers ---
+    function rand(min, max) { return Math.random() * (max - min) + min; }
+    function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
+
+    // --- reset ---
+    function resetGame() {
+      player.y = GROUND_Y;
+      player.vy = 0;
+      player.onGround = true;
+      player.jumpsLeft = 2;
+      player.runFrame = 0;
+      player.trail = [];
+      obstacles = [];
+      particles = [];
+      spawnTimer = 0;
+      spawnInterval = 90;
+      score = 0;
+      gameSpeed = BASE_SPEED;
+      frame = 0;
+      elScore.textContent = '0';
+    }
+
+    // --- spawn obstacle ---
+    function spawnObstacle() {
+      const types = [
+        { w: 20, h: 38, color: '#ff4081', glow: '#ff80ab', label: 'crystal' },
+        { w: 22, h: 44, color: '#7c4dff', glow: '#b388ff', label: 'pillar' },
+        { w: 30, h: 34, color: '#ff6d00', glow: '#ffab40', label: 'crate' },
+        { w: 16, h: 50, color: '#00e676', glow: '#69f0ae', label: 'spike' },
+        { w: 24, h: 36, color: '#ff1744', glow: '#ff616f', label: 'block' },
+      ];
+      // occasionally spawn a low-flying drone that needs ducking... nah, keep it simple
+      const t = types[randInt(0, types.length - 1)];
+      obstacles.push({
+        x: W + 20,
+        y: GROUND_Y - t.h,
+        w: t.w,
+        h: t.h,
+        color: t.color,
+        glow: t.glow,
+        passed: false
+      });
+    }
+
+    // --- particles ---
+    function emitParticles(x, y, count, color, spread) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x, y,
+          vx: rand(-spread, spread),
+          vy: rand(-spread * 1.5, 0),
+          life: rand(15, 30),
+          maxLife: 30,
+          color,
+          r: rand(1.5, 3.5)
+        });
+      }
+    }
+
+    // --- jump ---
+    function jump() {
+      if (state === 'start') {
+        state = 'playing';
+        resetGame();
+        overlayStart.classList.add('hidden');
+        return;
+      }
+      if (state === 'over') {
+        state = 'playing';
+        resetGame();
+        overlayEnd.classList.add('hidden');
+        return;
+      }
+      if (player.jumpsLeft > 0) {
+        if (player.jumpsLeft === 2) {
+          player.vy = JUMP_VEL;
+        } else {
+          player.vy = DOUBLE_VEL;
+          emitParticles(player.x + player.w / 2, player.y + player.h, 8, '#00e5ff', 3);
+        }
+        player.onGround = false;
+        player.jumpsLeft--;
+      }
+    }
+
+    // --- update ---
+    function update() {
+      if (state !== 'playing') return;
+
+      frame++;
+      score++;
+      elScore.textContent = score;
+
+      // speed ramp
+      gameSpeed = BASE_SPEED + Math.floor(score / 300) * 0.6;
+      spawnInterval = Math.max(35, 90 - Math.floor(score / 200) * 3);
+
+      // player physics
+      if (!player.onGround) {
+        player.vy += GRAVITY;
+        player.y += player.vy;
+        if (player.y >= GROUND_Y) {
+          player.y = GROUND_Y;
+          player.vy = 0;
+          player.onGround = true;
+          player.jumpsLeft = 2;
+          emitParticles(player.x + player.w / 2, player.y + player.h, 5, 'rgba(255,255,255,0.6)', 2);
+        }
+      }
+
+      // trail
+      if (!player.onGround) {
+        player.trail.push({ x: player.x + player.w / 2, y: player.y + player.h / 2, life: 8, maxLife: 8 });
+      }
+      for (let t of player.trail) t.life--;
+      player.trail = player.trail.filter(t => t.life > 0);
+
+      // run frame for animation
+      if (player.onGround) player.runFrame = (player.runFrame + 0.18) % (Math.PI * 2);
+
+      // spawn obstacles
+      spawnTimer++;
+      if (spawnTimer >= spawnInterval) {
+        spawnTimer = 0;
+        // add some randomness
+        if (Math.random() < 0.75) {
+          spawnObstacle();
+        }
+        // sometimes spawn pairs
+        if (Math.random() < 0.2 && obstacles.length < 3) {
+          setTimeout(() => { if (state === 'playing') spawnObstacle(); }, rand(200, 500));
+        }
+      }
+
+      // move obstacles
+      for (let obs of obstacles) {
+        obs.x -= gameSpeed;
+      }
+
+      // collision detection
+      const px = player.x + 6, py = player.y + 4;
+      const pw = player.w - 12, ph = player.h - 6;
+      for (let obs of obstacles) {
+        if (
+          px < obs.x + obs.w &&
+          px + pw > obs.x &&
+          py < obs.y + obs.h &&
+          py + ph > obs.y
+        ) {
+          // GAME OVER
+          state = 'over';
+          emitParticles(player.x + player.w / 2, player.y + player.h / 2, 30, '#ff4081', 6);
+          emitParticles(player.x + player.w / 2, player.y + player.h / 2, 20, '#fff', 4);
+
+          // check best
+          if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem('cyberParkourBest', bestScore);
+            elBest.textContent = bestScore;
+            elNewBest.classList.remove('hidden');
+          } else {
+            elNewBest.classList.add('hidden');
+          }
+          elFinal.textContent = score;
+          overlayEnd.classList.remove('hidden');
+          break;
+        }
+        // score for passing
+        if (!obs.passed && obs.x + obs.w < player.x) {
+          obs.passed = true;
+          score += 10;
+        }
+      }
+
+      // remove off-screen obstacles
+      obstacles = obstacles.filter(o => o.x > -60);
+
+      // update particles
+      for (let p of particles) {
+        p.life--;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.1;
+      }
+      particles = particles.filter(p => p.life > 0);
+
+      // ground offset
+      groundOffset = (groundOffset + gameSpeed) % 40;
+
+      // update stars
+      for (let s of stars) {
+        s.x -= s.speed;
+        if (s.x < -5) { s.x = W + 5; s.y = Math.random() * GROUND_Y * 0.75; }
+      }
+
+      // update bg buildings
+      for (let b of bgBuildings) {
+        b.x -= gameSpeed * 0.3;
+        if (b.x + b.w < -10) {
+          b.x = W + rand(10, 40);
+          b.w = 30 + Math.random() * 50;
+          b.h = 60 + Math.random() * 180;
+          b.hue = 240 + Math.random() * 40;
+        }
+      }
+    }
+
+    // --- draw ---
+    function drawGround() {
+      // ground line
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(W, GROUND_Y);
+      ctx.stroke();
+
+      // ground grid dashes
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.12)';
+      ctx.lineWidth = 1;
+      for (let x = -groundOffset; x < W; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, GROUND_Y + 2);
+        ctx.lineTo(x + 18, GROUND_Y + 2);
+        ctx.stroke();
+      }
+
+      // glow under player
+      if (player.onGround) {
+        const grad = ctx.createRadialGradient(player.x + player.w / 2, GROUND_Y + 4, 2, player.x + player.w / 2, GROUND_Y + 4, 40);
+        grad.addColorStop(0, 'rgba(0, 229, 255, 0.25)');
+        grad.addColorStop(1, 'rgba(0, 229, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(player.x + player.w / 2, GROUND_Y + 4, 40, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawStars() {
+      for (let s of stars) {
+        const alpha = 0.3 + 0.3 * Math.sin(frame * 0.03 + s.twinkle);
+        ctx.fillStyle = `rgba(200, 210, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawBuildings() {
+      for (let b of bgBuildings) {
+        const alpha = 0.05 + 0.04 * (b.h / 200);
+        ctx.fillStyle = `hsla(${b.hue}, 40%, 20%, ${alpha})`;
+        ctx.fillRect(b.x, GROUND_Y - b.h, b.w, b.h);
+
+        // tiny windows
+        ctx.fillStyle = `hsla(${b.hue}, 60%, 60%, ${alpha * 1.5})`;
+        for (let wy = GROUND_Y - b.h + 10; wy < GROUND_Y - 15; wy += 20) {
+          for (let wx = b.x + 8; wx < b.x + b.w - 8; wx += 12) {
+            if (Math.random() < 0.25) ctx.fillRect(wx, wy, 4, 5);
+          }
+        }
+      }
+    }
+
+    function drawPlayer() {
+      const { x, y, w, h, onGround, runFrame } = player;
+
+      ctx.save();
+
+      // trail
+      for (let t of player.trail) {
+        const alpha = t.life / t.maxLife * 0.4;
+        ctx.fillStyle = `rgba(0, 229, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 4 * (t.life / t.maxLife), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+
+      // body glow
+      const glowGrad = ctx.createRadialGradient(cx, cy, 6, cx, cy, 30);
+      glowGrad.addColorStop(0, 'rgba(0, 229, 255, 0.2)');
+      glowGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      // leg animation
+      const legSwing = onGround ? Math.sin(runFrame) * 8 : 2;
+
+      // body
+      ctx.fillStyle = '#00e5ff';
+      ctx.shadowColor = 'rgba(0, 229, 255, 0.6)';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.roundRect(x + 4, y + 10, w - 8, h - 20, 8);
+      ctx.fill();
+
+      // head
+      ctx.fillStyle = '#e0f7fa';
+      ctx.shadowColor = 'rgba(0, 229, 255, 0.4)';
+      ctx.beginPath();
+      ctx.roundRect(x + 8, y, w - 16, 18, 6);
+      ctx.fill();
+
+      // visor / eyes
+      ctx.fillStyle = '#0a0a14';
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(cx - 5, y + 9, 4, 0, Math.PI * 2);
+      ctx.arc(cx + 5, y + 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // visor glow dots
+      ctx.fillStyle = '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(cx - 5, y + 9, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx + 5, y + 9, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // legs
+      ctx.fillStyle = '#00b8d4';
+      ctx.shadowColor = 'rgba(0, 229, 255, 0.3)';
+      ctx.shadowBlur = 6;
+      ctx.fillRect(x + 10, y + h - 16, 6, 14 + legSwing);
+      ctx.fillRect(x + w - 16, y + h - 16, 6, 14 - legSwing);
+
+      // arm stub
+      ctx.fillStyle = '#00b8d4';
+      ctx.fillRect(x + w - 6, y + 14, 5, 10);
+
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    }
+
+    function drawObstacles() {
+      for (let obs of obstacles) {
+        ctx.save();
+        // glow
+        ctx.shadowColor = obs.glow;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = obs.color;
+
+        // draw with slight variations
+        ctx.beginPath();
+        if (obs.label === 'crystal') {
+          // triangle-ish crystal
+          ctx.moveTo(obs.x + obs.w / 2, obs.y);
+          ctx.lineTo(obs.x + obs.w, obs.y + obs.h);
+          ctx.lineTo(obs.x, obs.y + obs.h);
+          ctx.closePath();
+        } else if (obs.label === 'spike') {
+          ctx.moveTo(obs.x + obs.w / 2, obs.y);
+          ctx.lineTo(obs.x + obs.w, obs.y + obs.h * 0.6);
+          ctx.lineTo(obs.x + obs.w * 0.7, obs.y + obs.h);
+          ctx.lineTo(obs.x + obs.w * 0.3, obs.y + obs.h);
+          ctx.lineTo(obs.x, obs.y + obs.h * 0.6);
+          ctx.closePath();
+        } else {
+          ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 4);
+        }
+        ctx.fill();
+
+        // inner highlight line
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    function drawParticles() {
+      for (let p of particles) {
+        const alpha = p.life / p.maxLife;
+        ctx.fillStyle = p.color.replace('1)', `${alpha})`).replace('rgb', 'rgba');
+        if (p.color.startsWith('#')) {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawHUD() {
+      if (state !== 'playing') return;
+      // speed indicator
+      const speedPct = Math.floor((gameSpeed - BASE_SPEED) / (BASE_SPEED * 1.5) * 100);
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.font = '11px "Courier New", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`SPD ${Math.floor(gameSpeed * 10)}`, W - 16, 24);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // bg gradient overlay
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, 'rgba(10, 10, 30, 0)');
+      bgGrad.addColorStop(0.7, 'rgba(20, 10, 60, 0.15)');
+      bgGrad.addColorStop(1, 'rgba(30, 10, 50, 0.3)');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      drawStars();
+      drawBuildings();
+      drawGround();
+      drawObstacles();
+      drawPlayer();
+      drawParticles();
+      drawHUD();
+
+      // scan lines
+      ctx.fillStyle = 'rgba(0,0,0,0.03)';
+      for (let ly = 0; ly < H; ly += 3) {
+        ctx.fillRect(0, ly, W, 1);
+      }
+    }
+
+    // --- game loop ---
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // --- input ---
+    document.addEventListener('keydown', function(e) {
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        jump();
+      }
+    });
+
+    canvas.addEventListener('click', function(e) {
+      e.preventDefault();
+      jump();
+    });
+
+    // touch support
+    canvas.addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      jump();
+    });
+
+    // --- polyfill roundRect ---
+    if (!ctx.roundRect) {
+      ctx.roundRect = function(x, y, w, h, r) {
+        if (typeof r === 'number') r = { tl: r, tr: r, br: r, bl: r };
+        ctx.beginPath();
+        ctx.moveTo(x + r.tl, y);
+        ctx.lineTo(x + w - r.tr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r.tr);
+        ctx.lineTo(x + w, y + h - r.br);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h);
+        ctx.lineTo(x + r.bl, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r.bl);
+        ctx.lineTo(x, y + r.tl);
+        ctx.quadraticCurveTo(x, y, x + r.tl, y);
+        ctx.closePath();
+      };
+    }
+
+    // --- start ---
+    elBest.textContent = bestScore;
+    gameLoop();
+  })();
+</script>
+</body>
+</html>
